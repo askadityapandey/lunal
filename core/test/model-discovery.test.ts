@@ -85,6 +85,50 @@ describe('discoverModels', () => {
     expect(createSandbox).not.toHaveBeenCalled()
   })
 
+  test('discovers immediately when a sandbox key is added after a skipped discovery', async () => {
+    db.providerCredential.findMany.mockResolvedValue([])
+    const { discoverModels } = await load()
+    await discoverModels(key('k1'))
+    expect(createSandbox).not.toHaveBeenCalled()
+
+    db.providerCredential.findMany.mockResolvedValue([{ id: 'sb2' }])
+    await discoverModels(key('k1'))
+    expect(createSandbox).toHaveBeenCalledTimes(1)
+    expect(callSandbox).toHaveBeenCalledTimes(1)
+    expect(db.providerCredential.update).toHaveBeenCalled()
+  })
+
+  test('keeps the six-hour cooldown after an attempt that started a sandbox fails', async () => {
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      callSandbox.mockRejectedValue(new Error('agent failed'))
+      const { discoverModels } = await load()
+      await discoverModels(key('k1'))
+      now += 6 * 60 * 60_000 - 1
+      await discoverModels(key('k1'))
+      expect(createSandbox).toHaveBeenCalledTimes(1)
+      expect(destroySandbox).toHaveBeenCalledTimes(1)
+
+      now += 1
+      await discoverModels(key('k1'))
+      expect(createSandbox).toHaveBeenCalledTimes(2)
+      expect(destroySandbox).toHaveBeenCalledTimes(2)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  test('does not start the cooldown when sandbox creation fails', async () => {
+    createSandbox.mockRejectedValueOnce(new Error('provider unavailable'))
+    const { discoverModels } = await load()
+    await discoverModels(key('k1'))
+    await discoverModels(key('k1'))
+    expect(createSandbox).toHaveBeenCalledTimes(2)
+    expect(callSandbox).toHaveBeenCalledTimes(1)
+    expect(destroySandbox).toHaveBeenCalledTimes(1)
+  })
+
   test('skips agents that list models themselves, and keys that aren’t valid', async () => {
     const { discoverModels } = await load()
     await discoverModels(key('k1', 'codex'))

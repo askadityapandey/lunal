@@ -60,6 +60,7 @@ const discover = async (credential: ProviderCredential) => {
   // No sandbox provider yet: the first task (or a later listing) lists them.
   if (!sandboxKey) return
   const sandbox = await createSandbox(userId, { credentialId: sandboxKey, timeoutMs: SANDBOX_LIFETIME_MS })
+  triedAt.set(credential.id, Date.now())
   const started = Date.now()
   let unfollow = () => {}
   try {
@@ -113,7 +114,6 @@ export const discoverModels = (credential: ProviderCredential, options: { force?
   if (inflight) return inflight
   if (Date.now() < unsupportedUntil) return Promise.resolve()
   if (!options.force && Date.now() - (triedAt.get(credential.id) ?? 0) < RETRY_MS) return Promise.resolve()
-  triedAt.set(credential.id, Date.now())
   const job = discover(credential)
     .catch((error: unknown) => {
       // A sandbox whose daemon predates `agent.discover`: it can't be asked yet.
